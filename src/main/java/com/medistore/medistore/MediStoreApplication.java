@@ -5,7 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
-@EnableScheduling
+@EnableScheduling // <-- ensure scheduling is on globally
 public class MediStoreApplication {
     public static void main(String[] args) {
         SpringApplication.run(MediStoreApplication.class, args);

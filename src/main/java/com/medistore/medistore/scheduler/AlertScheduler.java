@@ -1,6 +1,7 @@
 package com.medistore.medistore.scheduler;
 
 import com.medistore.medistore.service.AlertService;
+import com.medistore.medistore.service.InventoryService;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -8,19 +9,20 @@ import org.springframework.stereotype.Component;
 public class AlertScheduler {
 
     private final AlertService alertService;
+    private final InventoryService inventoryService;
 
-    public AlertScheduler(AlertService alertService) {
+    public AlertScheduler(AlertService alertService, InventoryService inventoryService) {
         this.alertService = alertService;
+        this.inventoryService = inventoryService;
     }
 
-    // Runs every minute (for testing). Change to "0 0 9 * * *" for 09:00 daily.
-    @Scheduled(cron = "0 */1 * * * *", zone = "Asia/Colombo")
-    public void sendExpiryAlertsEveryMinute() {
-        String email = "sihanudayaratna92@gmail.com";
-        alertService.sendExpiryAlerts(email);
-        alertService.sendExpiringSoonAlerts(10, email);
-        alertService.sendLowStockAlerts(10, email);
-        System.out.println("[SCHED] alerts executed");
+    /** Every minute at second 0. */
+    @Scheduled(cron = "0 */1 * * * *")
+    public void everyMinuteAlerts() {
+        inventoryService.refreshStatuses();
+        alertService.emitAlerts();
     }
 }
+
+
 

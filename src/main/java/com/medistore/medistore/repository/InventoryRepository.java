@@ -1,16 +1,21 @@
 package com.medistore.medistore.repository;
 
 import com.medistore.medistore.model.Inventory;
+import java.time.LocalDate;
 import org.springframework.data.jpa.repository.JpaRepository;
 
-import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 public interface InventoryRepository extends JpaRepository<Inventory, Long> {
 
-    Inventory findByMedicineId(String medicineId);
+    Optional<Inventory> findByMedicineCode(String medicineCode);
+    boolean existsByMedicineCode(String medicineCode);
 
-    List<Inventory> findByQuantityLessThan(int threshold);
+    // search helpers used by service
+    List<Inventory> findByNameContainingIgnoreCase(String name);
+    List<Inventory> findByCategoryIgnoreCase(String category);
 
-    List<Inventory> findByExpiryDateBefore(LocalDate date);
+    long countByStatus(Inventory.Status status);
+    long countByExpiryDateBetween(LocalDate from, LocalDate to);
 }

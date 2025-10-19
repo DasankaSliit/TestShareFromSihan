@@ -3,6 +3,7 @@ package com.medistore.medistore.service;
 import com.medistore.medistore.model.Inventory;
 import com.medistore.medistore.repository.InventoryRepository;
 import com.medistore.medistore.service.email.EmailSenderService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -12,54 +13,78 @@ import java.util.List;
 public class AlertService {
 
     private final InventoryRepository inventoryRepository;
-    private final EmailSenderService emailSenderService;
+    private final EmailSenderService email;
 
-    public AlertService(InventoryRepository inventoryRepository,
-                        EmailSenderService emailSenderService) {
+    @Value("${medistore.alert.expiringSoonDays:7}")
+    private int expiringSoonDays;
+
+    @Value("${medistore.alert.alwaysSummary:false}")
+    private boolean alwaysSummary;
+
+    public AlertService(InventoryRepository inventoryRepository, EmailSenderService email) {
         this.inventoryRepository = inventoryRepository;
-        this.emailSenderService = emailSenderService;
+        this.email = email;
     }
 
-    public void sendLowStockAlerts(int threshold, String recipient) {
-        List<Inventory> low = inventoryRepository.findByQuantityLessThan(threshold);
-        if (low.isEmpty()) return;
+    /** Called by scheduler every minute (and you can call manually via /alerts/emit). */
+    public void emitAlerts() {
+        LocalDate today = LocalDate.now();
+        List<Inventory> all = inventoryRepository.findAll();
+        all.forEach(i -> { i.recalcStatus(today, expiringSoonDays); });
+        inventoryRepository.saveAll(all);
 
-        StringBuilder body = new StringBuilder("Low Stock Alert:\n\n");
-        for (Inventory item : low) {
-            body.append(item.getName())
-                    .append(" - Qty: ")
-                    .append(item.getQuantity())
-                    .append("\n");
-        }
-        emailSenderService.sendEmail(recipient, "Low Stock Alert", body.toString());
+        List<Inventory> low = all.stream()
+                .filter(i -> i.getStatus() == Inventory.Status.LOW_STOCK)
+                .toList();
+
+        LocalDate threshold = today.plusDays(expiringSoonDays);
+        List<Inventory> expiring = all.stream()
+                .filter(i -> i.getExpiryDate() != null)
+                .filter(i -> i.getExpiryDate().isAfter(today) || i.getExpiryDate().isEqual(today))
+                .filter(i -> !i.getExpiryDate().isAfter(threshold))
+                .filter(i -> i.getStock() > 0)
+                .toList();
+
+        if (alwaysSummary || !low.isEmpty()) sendLowEmail(today, low);
+        if (alwaysSummary || !expiring.isEmpty()) sendExpiringEmail(today, threshold, expiring);
     }
 
-    public void sendExpiryAlerts(String recipient) {
-        List<Inventory> expired = inventoryRepository.findByExpiryDateBefore(LocalDate.now());
-        if (expired.isEmpty()) return;
+    private void sendLowEmail(LocalDate today, List<Inventory> items) {
+        if (!email.isEnabled()) return;
+        var rows = items.stream().map(i ->
+                EmailSenderService.tr(
+                        i.getMedicineCode(), i.getName(), i.getCategory(),
+                        i.getStock(), i.getMinStock(),
+                        i.getExpiryDate() == null ? "-" : i.getExpiryDate().toString(),
+                        "LOW_STOCK"
+                )
+        ).toList();
 
-        StringBuilder body = new StringBuilder("Expired Medicines Alert:\n\n");
-        for (Inventory item : expired) {
-            body.append(item.getName())
-                    .append(" - Expired on: ")
-                    .append(item.getExpiryDate())
-                    .append("\n");
-        }
-        emailSenderService.sendEmail(recipient, "Expired Medicines Alert", body.toString());
+        String html = rows.isEmpty()
+                ? "<p>No low-stock items at " + today + ".</p>"
+                : EmailSenderService.buildTableEmail("Low Stock Alert (" + today + ")", "Below minimum threshold.", rows);
+
+        email.sendHtml("MediStore – Low Stock (" + (rows.isEmpty() ? 0 : items.size()) + ")", html);
     }
 
-    public void sendExpiringSoonAlerts(int days, String recipient) {
-        LocalDate until = LocalDate.now().plusDays(days);
-        List<Inventory> soon = inventoryRepository.findByExpiryDateBefore(until);
-        if (soon.isEmpty()) return;
+    private void sendExpiringEmail(LocalDate today, LocalDate threshold, List<Inventory> items) {
+        if (!email.isEnabled()) return;
+        var rows = items.stream().map(i ->
+                EmailSenderService.tr(
+                        i.getMedicineCode(), i.getName(), i.getCategory(),
+                        i.getStock(), i.getMinStock(),
+                        i.getExpiryDate() == null ? "-" : i.getExpiryDate().toString(),
+                        "EXPIRING_SOON"
+                )
+        ).toList();
 
-        StringBuilder body = new StringBuilder("Medicines Expiring Soon (within " + days + " days):\n\n");
-        for (Inventory item : soon) {
-            body.append(item.getName())
-                    .append(" - Expiry Date: ")
-                    .append(item.getExpiryDate())
-                    .append("\n");
-        }
-        emailSenderService.sendEmail(recipient, "Medicines Expiring Soon", body.toString());
+        String html = rows.isEmpty()
+                ? "<p>No expiring items at " + today + " (≤ " + threshold + ").</p>"
+                : EmailSenderService.buildTableEmail("Expiring Soon (" + today + " ≤ " + threshold + ")", "These medicines will expire on or before the threshold.", rows);
+
+        email.sendHtml("MediStore – Expiring Soon (" + (rows.isEmpty() ? 0 : items.size()) + ")", html);
     }
 }
+
+
+

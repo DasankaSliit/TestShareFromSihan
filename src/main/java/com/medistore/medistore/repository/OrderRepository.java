@@ -1,4 +1,8 @@
 package com.medistore.medistore.repository;
 
-public interface OrderRepository {
-}
+import com.medistore.medistore.model.Order;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface OrderRepository extends JpaRepository<Order, Long> {}
+
+
