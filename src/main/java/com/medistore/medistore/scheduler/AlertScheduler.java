@@ -1,3 +1,4 @@
+// src/main/java/com/medistore/medistore/scheduler/AlertScheduler.java
 package com.medistore.medistore.scheduler;
 
 import com.medistore.medistore.service.AlertService;
@@ -16,13 +17,10 @@ public class AlertScheduler {
         this.inventoryService = inventoryService;
     }
 
-    /** Every minute at second 0. */
+    /** Run every minute, at second 0. */
     @Scheduled(cron = "0 */1 * * * *")
     public void everyMinuteAlerts() {
-        inventoryService.refreshStatuses();
+        try { inventoryService.refreshStatuses(); } catch (Exception ignored) {}
         alertService.emitAlerts();
     }
 }
-
-
-

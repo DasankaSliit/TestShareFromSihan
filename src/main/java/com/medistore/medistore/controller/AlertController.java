@@ -1,68 +1,114 @@
 package com.medistore.medistore.controller;
 
-import com.medistore.medistore.dto.InventoryDTO;
+import com.medistore.medistore.model.Inventory;
+import com.medistore.medistore.repository.InventoryRepository;
 import com.medistore.medistore.service.AlertService;
 import com.medistore.medistore.service.InventoryService;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/alerts")
-@CrossOrigin(origins = {"http://localhost:5173", "http://localhost:3000", "http://localhost:8080"})
+@CrossOrigin
 public class AlertController {
 
-    private final AlertService alertService;
+    private final InventoryRepository inventoryRepository;
     private final InventoryService inventoryService;
+    private final AlertService alertService;
 
     @Value("${medistore.alert.expiringSoonDays:7}")
     private int expiringSoonDays;
 
-    public AlertController(AlertService alertService, InventoryService inventoryService) {
-        this.alertService = alertService;
+    public AlertController(InventoryRepository inventoryRepository,
+                           InventoryService inventoryService,
+                           AlertService alertService) {
+        this.inventoryRepository = inventoryRepository;
         this.inventoryService = inventoryService;
+        this.alertService = alertService;
     }
 
-    /** Manually trigger the low-stock & expiring-soon email job. */
-    @PostMapping("/emit")
-    @ResponseStatus(HttpStatus.ACCEPTED)
-    public Map<String, Object> emit() {
+    /**
+     * Dashboard preview for all authenticated users (Admin/Pharmacist/Staff).
+     * Shows current low-stock and expiring-soon items without sending emails.
+     */
+    @GetMapping("/summary")
+    public AlertSummaryDTO summary() {
+        LocalDate today = LocalDate.now();
+        LocalDate threshold = today.plusDays(expiringSoonDays);
+
+        // (Scheduler also keeps statuses fresh, but we compute here too for safety)
+        List<Inventory> all = inventoryRepository.findAll();
+
+        List<AlertItemDTO> low = all.stream()
+                .filter(i -> i.getStatus() == Inventory.Status.LOW_STOCK
+                        || i.getStock() <= i.getMinStock())
+                .map(AlertItemDTO::from)
+                .toList();
+
+        List<AlertItemDTO> expiring = all.stream()
+                .filter(i -> i.getExpiryDate() != null)
+                .filter(i -> !i.getExpiryDate().isAfter(threshold)) // <= today+N
+                .filter(i -> !i.getExpiryDate().isBefore(today))    // >= today
+                .filter(i -> i.getStock() > 0)
+                .map(AlertItemDTO::from)
+                .toList();
+
+        return new AlertSummaryDTO(today.toString(), expiringSoonDays, low, expiring);
+    }
+
+    /**
+     * Manual trigger to recompute statuses and send both alert emails immediately.
+     * ADMIN only.
+     */
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/run")
+    public Map<String, Object> runNow() {
+        inventoryService.refreshStatuses();
         alertService.emitAlerts();
-        return Map.of("ok", true, "message", "Alerts emitted");
+        return Map.of("ok", true, "message", "Alerts executed and emails sent (if any).");
     }
 
-    /** Preview items that would appear in the Low Stock email right now. */
-    @GetMapping("/preview/low")
-    public List<InventoryDTO> previewLow() {
-        return inventoryService.list(null, null).stream()
-                .filter(d -> "LOW_STOCK".equals(d.getStatus()) || "OUT_OF_STOCK".equals(d.getStatus()))
-                .collect(Collectors.toList());
+    // ---------- DTOs (records require Java 16+; replace with classes if needed) ----------
+    public static class AlertItemDTO {
+        public String medicineCode;
+        public String name;
+        public String category;
+        public int stock;
+        public int minStock;
+        public String expiryDate;
+        public String status;
+
+        public static AlertItemDTO from(Inventory i) {
+            AlertItemDTO d = new AlertItemDTO();
+            d.medicineCode = i.getMedicineCode();
+            d.name = i.getName();
+            d.category = i.getCategory();
+            d.stock = i.getStock();
+            d.minStock = i.getMinStock();
+            d.expiryDate = i.getExpiryDate() == null ? null : i.getExpiryDate().toString();
+            d.status = i.getStatus() == null ? "UNKNOWN" : i.getStatus().name();
+            return d;
+        }
     }
 
-    /** Preview items that would appear in the Expiring Soon email right now. */
-    @GetMapping("/preview/expiring")
-    public List<InventoryDTO> previewExpiring() {
-        return inventoryService.list(null, null).stream()
-                .filter(d -> "EXPIRING_SOON".equals(d.getStatus()))
-                .collect(Collectors.toList());
-    }
+    public static class AlertSummaryDTO {
+        public String today;
+        public int expiringSoonDays;
+        public List<AlertItemDTO> lowStockItems;
+        public List<AlertItemDTO> expiringSoonItems;
 
-    /** Quick way to see current alert config that influences behavior. */
-    @GetMapping("/config")
-    public Map<String, Object> config(
-            @Value("${medistore.alert.enabled:true}") boolean enabled,
-            @Value("${medistore.alert.to:}") String to,
-            @Value("${medistore.alert.alwaysSummary:false}") boolean alwaysSummary
-    ) {
-        return Map.of(
-                "enabled", enabled,
-                "alwaysSummary", alwaysSummary,
-                "expiringSoonDays", expiringSoonDays,
-                "to", to
-        );
+        public AlertSummaryDTO(String today, int expiringSoonDays,
+                               List<AlertItemDTO> lowStockItems,
+                               List<AlertItemDTO> expiringSoonItems) {
+            this.today = today;
+            this.expiringSoonDays = expiringSoonDays;
+            this.lowStockItems = lowStockItems;
+            this.expiringSoonItems = expiringSoonItems;
+        }
     }
 }

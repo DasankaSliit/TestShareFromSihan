@@ -12,30 +12,13 @@ public class UserDTO {
 
     public UserDTO() {}
     public UserDTO(Long id, String fullName, String emailId, String country, String mobileNo, Instant createdAt) {
-        this.id = id;
-        this.fullName = fullName;
-        this.emailId = emailId;
-        this.country = country;
-        this.mobileNo = mobileNo;
-        this.createdAt = createdAt;
+        this.id = id; this.fullName = fullName; this.emailId = emailId; this.country = country; this.mobileNo = mobileNo; this.createdAt = createdAt;
     }
-    public Long getId() {
-        return id;
-    }
-    public String getFullName() {
-        return fullName;
-    }
-    public String getEmailId() {
-        return emailId;
-    }
-    public String getCountry() {
-        return country;
-    }
-    public String getMobileNo() {
-        return mobileNo;
-    }
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-}
 
+    public Long getId() { return id; }
+    public String getFullName() { return fullName; }
+    public String getEmailId() { return emailId; }
+    public String getCountry() { return country; }
+    public String getMobileNo() { return mobileNo; }
+    public Instant getCreatedAt() { return createdAt; }
+}
